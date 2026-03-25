@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Football Predictor</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+<header class="header">
+  <div class="container">
+    <div class="header-inner">
+      <span class="logo">⚽ Football Predictor</span>
+      <span class="subtitle">PL & Championship · XGBoost + Poisson Model</span>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- Team selection -->
+  <section class="card team-card">
+    <div class="team-selector">
+      <div class="team-col">
+        <label class="field-label">Home Team</label>
+        <select id="homeTeam" class="select-big">
+          {% for team in teams %}
+          <option value="{{ team }}">{{ team }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="vs-badge">VS</div>
+      <div class="team-col">
+        <label class="field-label">Away Team</label>
+        <select id="awayTeam" class="select-big">
+          {% for team in teams %}
+          <option value="{{ team }}">{{ team }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="league-toggle">
+      <label class="field-label">League</label>
+      <div class="toggle-group">
+        <button class="toggle-btn active" data-val="1" onclick="setLeague(1)">Premier League</button>
+        <button class="toggle-btn" data-val="0" onclick="setLeague(0)">Championship</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stats sliders -->
+  <section class="card stats-card">
+    <div class="stats-grid">
+      <div>
+        <h3 class="stats-heading" id="homeStatsTitle">Home stats</h3>
+        <div class="slider-group">
+          <div class="slider-row">
+            <label>Elo rating</label>
+            <input type="range" id="homeElo" min="1200" max="1900" step="10" value="1500">
+            <span class="slider-val" id="homeEloVal">1500</span>
+          </div>
+          <div class="slider-row">
+            <label>Form (last 5)</label>
+            <input type="range" id="homeForm" min="0" max="15" step="1" value="9">
+            <span class="slider-val" id="homeFormVal">9</span>
+          </div>
+          <div class="slider-row">
+            <label>Attack strength</label>
+            <input type="range" id="homeAtk" min="0.3" max="3.0" step="0.05" value="1.0">
+            <span class="slider-val" id="homeAtkVal">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>Defence strength</label>
+            <input type="range" id="homeDef" min="0.3" max="3.0" step="0.05" value="1.0">
+            <span class="slider-val" id="homeDefVal">1.00</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h3 class="stats-heading" id="awayStatsTitle">Away stats</h3>
+        <div class="slider-group">
+          <div class="slider-row">
+            <label>Elo rating</label>
+            <input type="range" id="awayElo" min="1200" max="1900" step="10" value="1500">
+            <span class="slider-val" id="awayEloVal">1500</span>
+          </div>
+          <div class="slider-row">
+            <label>Form (last 5)</label>
+            <input type="range" id="awayForm" min="0" max="15" step="1" value="7">
+            <span class="slider-val" id="awayFormVal">7</span>
+          </div>
+          <div class="slider-row">
+            <label>Attack strength</label>
+            <input type="range" id="awayAtk" min="0.3" max="3.0" step="0.05" value="1.0">
+            <span class="slider-val" id="awayAtkVal">1.00</span>
+          </div>
+          <div class="slider-row">
+            <label>Defence strength</label>
+            <input type="range" id="awayDef" min="0.3" max="3.0" step="0.05" value="1.0">
+            <span class="slider-val" id="awayDefVal">1.00</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <button class="predict-btn" onclick="runPrediction()">Predict Match →</button>
+  </section>
+
+  <!-- Results -->
+  <section class="card results-card" id="results" style="display:none;">
+
+    <div id="errorMsg" class="error-msg" style="display:none;"></div>
+
+    <div class="result-header">
+      <div class="prediction-label" id="predLabel">—</div>
+      <div class="xg-row">
+        <span class="xg-chip" id="xgHome">xG 0.0</span>
+        <span class="xg-sep">—</span>
+        <span class="xg-chip" id="xgAway">xG 0.0</span>
+      </div>
+    </div>
+
+    <!-- Probability bars -->
+    <div class="prob-section">
+      <h3 class="section-title">Outcome probability (blended)</h3>
+      <div class="prob-row">
+        <div class="prob-label" id="probHomeLabel">Home win</div>
+        <div class="prob-track"><div class="prob-fill fill-home" id="barHome"></div></div>
+        <div class="prob-pct" id="pctHome">0%</div>
+      </div>
+      <div class="prob-row">
+        <div class="prob-label">Draw</div>
+        <div class="prob-track"><div class="prob-fill fill-draw" id="barDraw"></div></div>
+        <div class="prob-pct" id="pctDraw">0%</div>
+      </div>
+      <div class="prob-row">
+        <div class="prob-label" id="probAwayLabel">Away win</div>
+        <div class="prob-track"><div class="prob-fill fill-away" id="barAway"></div></div>
+        <div class="prob-pct" id="pctAway">0%</div>
+      </div>
+    </div>
+
+    <!-- Model comparison -->
+    <div class="model-compare">
+      <div class="compare-block">
+        <div class="compare-title">XGBoost</div>
+        <div class="compare-row"><span id="xgbHome">—</span> <span class="cmp-label">home</span></div>
+        <div class="compare-row"><span id="xgbDraw">—</span> <span class="cmp-label">draw</span></div>
+        <div class="compare-row"><span id="xgbAway">—</span> <span class="cmp-label">away</span></div>
+      </div>
+      <div class="compare-block">
+        <div class="compare-title">Poisson</div>
+        <div class="compare-row"><span id="poissonHome">—</span> <span class="cmp-label">home</span></div>
+        <div class="compare-row"><span id="poissonDraw">—</span> <span class="cmp-label">draw</span></div>
+        <div class="compare-row"><span id="poissonAway">—</span> <span class="cmp-label">away</span></div>
+      </div>
+      <div class="compare-block highlight-block">
+        <div class="compare-title">Blended (60/40)</div>
+        <div class="compare-row"><span id="blendHome">—</span> <span class="cmp-label">home</span></div>
+        <div class="compare-row"><span id="blendDraw">—</span> <span class="cmp-label">draw</span></div>
+        <div class="compare-row"><span id="blendAway">—</span> <span class="cmp-label">away</span></div>
+      </div>
+    </div>
+
+    <!-- Most likely score -->
+    <div class="scoreline-section">
+      <h3 class="section-title">Most likely scoreline</h3>
+      <div class="scoreline-display">
+        <div class="score-team" id="scoreHomeName">—</div>
+        <div class="score-box">
+          <span class="score-num" id="scoreHome">0</span>
+          <span class="score-dash">–</span>
+          <span class="score-num" id="scoreAway">0</span>
+        </div>
+        <div class="score-team" id="scoreAwayName">—</div>
+      </div>
+      <div class="score-prob">Probability: <strong id="scoreProb">—</strong></div>
+    </div>
+
+    <!-- Score matrix -->
+    <div class="matrix-section">
+      <h3 class="section-title">Score probability matrix</h3>
+      <p class="matrix-note">Home goals (rows) vs Away goals (cols) · darker = more likely</p>
+      <div class="matrix-wrap">
+        <table class="matrix-table" id="scoreMatrix"></table>
+      </div>
+    </div>
+
+  </section>
+
+</main>
+
+<script>
+let isLeaguePL = 1;
+
+function setLeague(val) {
+  isLeaguePL = val;
+  document.querySelectorAll('.toggle-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.val) === val);
+  });
+}
+
+function bindSlider(id, outId, decimals) {
+  const el = document.getElementById(id);
+  const out = document.getElementById(outId);
+  el.oninput = () => {
+    out.textContent = decimals ? parseFloat(el.value).toFixed(2) : el.value;
+  };
+}
+
+bindSlider('homeElo','homeEloVal',0);
+bindSlider('homeForm','homeFormVal',0);
+bindSlider('homeAtk','homeAtkVal',2);
+bindSlider('homeDef','homeDefVal',2);
+bindSlider('awayElo','awayEloVal',0);
+bindSlider('awayForm','awayFormVal',0);
+bindSlider('awayAtk','awayAtkVal',2);
+bindSlider('awayDef','awayDefVal',2);
+
+// Update headings when team selection changes
+document.getElementById('homeTeam').addEventListener('change', function() {
+  document.getElementById('homeStatsTitle').textContent = this.value + ' stats';
+  loadTeamStats(this.value, 'home');
+});
+document.getElementById('awayTeam').addEventListener('change', function() {
+  document.getElementById('awayStatsTitle').textContent = this.value + ' stats';
+  loadTeamStats(this.value, 'away');
+});
+
+// Set initial second team
+document.getElementById('awayTeam').selectedIndex = 1;
+
+async function loadTeamStats(team, side) {
+  try {
+    const res = await fetch(`/api/team-stats/${encodeURIComponent(team)}`);
+    const stats = await res.json();
+    if (side === 'home') {
+      document.getElementById('homeElo').value = stats.elo;
+      document.getElementById('homeEloVal').textContent = stats.elo;
+      document.getElementById('homeForm').value = stats.form;
+      document.getElementById('homeFormVal').textContent = stats.form;
+      document.getElementById('homeAtk').value = stats.attack;
+      document.getElementById('homeAtkVal').textContent = parseFloat(stats.attack).toFixed(2);
+      document.getElementById('homeDef').value = stats.defence;
+      document.getElementById('homeDefVal').textContent = parseFloat(stats.defence).toFixed(2);
+    } else {
+      document.getElementById('awayElo').value = stats.elo;
+      document.getElementById('awayEloVal').textContent = stats.elo;
+      document.getElementById('awayForm').value = stats.form;
+      document.getElementById('awayFormVal').textContent = stats.form;
+      document.getElementById('awayAtk').value = stats.attack;
+      document.getElementById('awayAtkVal').textContent = parseFloat(stats.attack).toFixed(2);
+      document.getElementById('awayDef').value = stats.defence;
+      document.getElementById('awayDefVal').textContent = parseFloat(stats.defence).toFixed(2);
+    }
+  } catch(e) { /* fail silently */ }
+}
+
+async function runPrediction() {
+  const btn = document.querySelector('.predict-btn');
+  btn.disabled = true;
+  btn.textContent = 'Predicting…';
+
+  const payload = {
+    home_team:   document.getElementById('homeTeam').value,
+    away_team:   document.getElementById('awayTeam').value,
+    home_elo:    parseFloat(document.getElementById('homeElo').value),
+    away_elo:    parseFloat(document.getElementById('awayElo').value),
+    home_form:   parseInt(document.getElementById('homeForm').value),
+    away_form:   parseInt(document.getElementById('awayForm').value),
+    home_attack: parseFloat(document.getElementById('homeAtk').value),
+    home_defence:parseFloat(document.getElementById('homeDef').value),
+    away_attack: parseFloat(document.getElementById('awayAtk').value),
+    away_defence:parseFloat(document.getElementById('awayDef').value),
+    is_pl:       isLeaguePL,
+    h2h_home_win_rate: 0.5,
+  };
+
+  try {
+    const res  = await fetch('/api/predict', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+
+    if (!data.success) throw new Error(data.error || 'Prediction failed');
+
+    renderResults(data.result, payload.home_team, payload.away_team);
+    document.getElementById('errorMsg').style.display = 'none';
+
+  } catch(err) {
+    document.getElementById('errorMsg').textContent = 'Error: ' + err.message;
+    document.getElementById('errorMsg').style.display = 'block';
+    document.getElementById('results').style.display = 'block';
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Predict Match →';
+}
+
+function pct(val) { return (val * 100).toFixed(1) + '%'; }
+
+function renderResults(r, homeTeam, awayTeam) {
+  const el = id => document.getElementById(id);
+
+  el('results').style.display = 'block';
+
+  el('predLabel').textContent = r.prediction;
+  el('xgHome').textContent    = `${homeTeam} xG ${r.xg_home}`;
+  el('xgAway').textContent    = `${awayTeam} xG ${r.xg_away}`;
+
+  const b = r.blended_probs;
+  el('barHome').style.width = pct(b.home_win);
+  el('barDraw').style.width = pct(b.draw);
+  el('barAway').style.width = pct(b.away_win);
+  el('pctHome').textContent = pct(b.home_win);
+  el('pctDraw').textContent = pct(b.draw);
+  el('pctAway').textContent = pct(b.away_win);
+  el('probHomeLabel').textContent = homeTeam;
+  el('probAwayLabel').textContent = awayTeam;
+
+  const x = r.xgb_probs;
+  el('xgbHome').textContent = pct(x.home_win);
+  el('xgbDraw').textContent = pct(x.draw);
+  el('xgbAway').textContent = pct(x.away_win);
+
+  const p = r.outcome_probs;
+  el('poissonHome').textContent = pct(p.home_win);
+  el('poissonDraw').textContent = pct(p.draw);
+  el('poissonAway').textContent = pct(p.away_win);
+
+  el('blendHome').textContent = pct(b.home_win);
+  el('blendDraw').textContent = pct(b.draw);
+  el('blendAway').textContent = pct(b.away_win);
+
+  const mls = r.most_likely_score;
+  el('scoreHomeName').textContent = homeTeam;
+  el('scoreAwayName').textContent = awayTeam;
+  el('scoreHome').textContent = mls.home;
+  el('scoreAway').textContent = mls.away;
+  el('scoreProb').textContent = pct(mls.probability);
+
+  renderMatrix(r.score_matrix);
+
+  el('results').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+function renderMatrix(matrix) {
+  const table = document.getElementById('scoreMatrix');
+  const maxP  = Math.max(...matrix.flat());
+  let html = '<thead><tr><th></th>';
+  for(let a=0;a<matrix[0].length;a++) html += `<th>${a}</th>`;
+  html += '</tr></thead><tbody>';
+  for(let h=0;h<matrix.length;h++) {
+    html += `<tr><th>${h}</th>`;
+    for(let a=0;a<matrix[h].length;a++) {
+      const p = matrix[h][a];
+      const intensity = Math.round((p / maxP) * 180);
+      const bg = `rgb(${255-intensity}, ${255-Math.round(intensity*0.5)}, 255)`;
+      const fg = intensity > 100 ? '#fff' : '#333';
+      html += `<td style="background:${bg};color:${fg};">${(p*100).toFixed(1)}%</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</tbody>';
+  table.innerHTML = html;
+}
+</script>
+</body>
+</html>

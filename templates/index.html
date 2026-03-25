@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Football Match Predictor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">FastAPI Match Lab</p>
+        <h1>Forecast a fixture with the trained hybrid model.</h1>
+        <p class="hero-text">
+          Tune team strength, compare the Poisson and XGBoost views, and get a scoreline grid
+          backed by the existing prediction pipeline.
+        </p>
+      </div>
+
+      <div class="hero-meta">
+        <div class="meta-card">
+          <span>Matches</span>
+          <strong>{{ summary.match_count }}</strong>
+        </div>
+        <div class="meta-card">
+          <span>Teams</span>
+          <strong>{{ summary.team_count }}</strong>
+        </div>
+        <div class="meta-card">
+          <span>Seasons</span>
+          <strong>{{ summary.season_count }}</strong>
+        </div>
+        <div class="meta-card">
+          <span>Latest holdout</span>
+          <strong>{{ summary.latest_season }}</strong>
+        </div>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="panel control-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Match Setup</p>
+            <h2>Pick teams and adjust the live inputs.</h2>
+          </div>
+          <div class="league-toggle" role="tablist" aria-label="League">
+            <button class="league-btn active" type="button" data-league="1">Premier League</button>
+            <button class="league-btn" type="button" data-league="0">Championship</button>
+          </div>
+        </div>
+
+        <div class="fixture-grid">
+          <label class="team-card">
+            <span>Home team</span>
+            <select id="homeTeam"></select>
+          </label>
+          <div class="fixture-mark">vs</div>
+          <label class="team-card">
+            <span>Away team</span>
+            <select id="awayTeam"></select>
+          </label>
+        </div>
+
+        <div class="inputs-grid">
+          <section class="stat-panel">
+            <div class="stat-panel-head">
+              <h3 id="homeStatsTitle">Home profile</h3>
+              <p>Recent rating snapshot</p>
+            </div>
+            <div class="slider-list">
+              <label class="slider-row">
+                <span>Elo rating</span>
+                <input type="range" id="homeElo" min="1200" max="1900" step="10" value="1500">
+                <output id="homeEloVal">1500</output>
+              </label>
+              <label class="slider-row">
+                <span>Form points</span>
+                <input type="range" id="homeForm" min="0" max="15" step="1" value="9">
+                <output id="homeFormVal">9</output>
+              </label>
+              <label class="slider-row">
+                <span>Attack strength</span>
+                <input type="range" id="homeAtk" min="0.3" max="3.0" step="0.05" value="1.0">
+                <output id="homeAtkVal">1.00</output>
+              </label>
+              <label class="slider-row">
+                <span>Defence strength</span>
+                <input type="range" id="homeDef" min="0.3" max="3.0" step="0.05" value="1.0">
+                <output id="homeDefVal">1.00</output>
+              </label>
+            </div>
+          </section>
+
+          <section class="stat-panel away-panel">
+            <div class="stat-panel-head">
+              <h3 id="awayStatsTitle">Away profile</h3>
+              <p>Recent rating snapshot</p>
+            </div>
+            <div class="slider-list">
+              <label class="slider-row">
+                <span>Elo rating</span>
+                <input type="range" id="awayElo" min="1200" max="1900" step="10" value="1500">
+                <output id="awayEloVal">1500</output>
+              </label>
+              <label class="slider-row">
+                <span>Form points</span>
+                <input type="range" id="awayForm" min="0" max="15" step="1" value="7">
+                <output id="awayFormVal">7</output>
+              </label>
+              <label class="slider-row">
+                <span>Attack strength</span>
+                <input type="range" id="awayAtk" min="0.3" max="3.0" step="0.05" value="1.0">
+                <output id="awayAtkVal">1.00</output>
+              </label>
+              <label class="slider-row">
+                <span>Defence strength</span>
+                <input type="range" id="awayDef" min="0.3" max="3.0" step="0.05" value="1.0">
+                <output id="awayDefVal">1.00</output>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <div class="action-row">
+          <div class="small-note">
+            Prediction blends Poisson score probabilities with the calibrated outcome classifier.
+          </div>
+          <button id="predictButton" class="predict-btn" type="button">Run Forecast</button>
+        </div>
+      </section>
+
+      <section class="panel result-panel">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker">Forecast Output</p>
+            <h2>Result board</h2>
+          </div>
+          <div id="statusBadge" class="status-badge">Waiting for input</div>
+        </div>
+
+        <div id="errorMsg" class="error-msg hidden"></div>
+
+        <div id="emptyState" class="empty-state">
+          <h3>Ready for a matchup.</h3>
+          <p>Select two teams, keep or tweak the team profile sliders, then run a forecast.</p>
+        </div>
+
+        <div id="results" class="results hidden">
+          <div class="result-hero">
+            <div>
+              <p class="result-kicker">Top call</p>
+              <h3 id="predLabel">Prediction</h3>
+              <p id="confidenceLine" class="confidence-line"></p>
+            </div>
+            <div class="xg-box">
+              <span id="xgHome">0.0</span>
+              <span class="xg-divider">:</span>
+              <span id="xgAway">0.0</span>
+            </div>
+          </div>
+
+          <div class="probability-block">
+            <div class="prob-row">
+              <div class="prob-label-wrap">
+                <span id="probHomeLabel">Home</span>
+                <strong id="pctHome">0%</strong>
+              </div>
+              <div class="prob-track"><div id="barHome" class="prob-fill home-fill"></div></div>
+            </div>
+            <div class="prob-row">
+              <div class="prob-label-wrap">
+                <span>Draw</span>
+                <strong id="pctDraw">0%</strong>
+              </div>
+              <div class="prob-track"><div id="barDraw" class="prob-fill draw-fill"></div></div>
+            </div>
+            <div class="prob-row">
+              <div class="prob-label-wrap">
+                <span id="probAwayLabel">Away</span>
+                <strong id="pctAway">0%</strong>
+              </div>
+              <div class="prob-track"><div id="barAway" class="prob-fill away-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="quick-grid">
+            <article class="quick-card">
+              <span>Most likely score</span>
+              <strong><span id="scoreHome">0</span> - <span id="scoreAway">0</span></strong>
+              <small id="scoreNames">Home vs Away</small>
+            </article>
+            <article class="quick-card">
+              <span>Scoreline probability</span>
+              <strong id="scoreProb">0%</strong>
+              <small>Single most likely exact result</small>
+            </article>
+            <article class="quick-card">
+              <span>Expected goals edge</span>
+              <strong id="xgEdge">Level</strong>
+              <small id="xgEdgeDetail">No forecast yet</small>
+            </article>
+          </div>
+
+          <div class="model-grid">
+            <article class="model-card">
+              <h4>XGBoost</h4>
+              <p><span id="xgbHome">0%</span> home</p>
+              <p><span id="xgbDraw">0%</span> draw</p>
+              <p><span id="xgbAway">0%</span> away</p>
+            </article>
+            <article class="model-card">
+              <h4>Poisson</h4>
+              <p><span id="poissonHome">0%</span> home</p>
+              <p><span id="poissonDraw">0%</span> draw</p>
+              <p><span id="poissonAway">0%</span> away</p>
+            </article>
+            <article class="model-card accent-card">
+              <h4>Blended</h4>
+              <p><span id="blendHome">0%</span> home</p>
+              <p><span id="blendDraw">0%</span> draw</p>
+              <p><span id="blendAway">0%</span> away</p>
+            </article>
+          </div>
+
+          <section class="matrix-section">
+            <div class="matrix-head">
+              <div>
+                <p class="panel-kicker">Score Matrix</p>
+                <h3>Home goals by away goals</h3>
+              </div>
+              <p class="matrix-note">Darker cells are more likely outcomes.</p>
+            </div>
+            <div class="matrix-wrap">
+              <table id="scoreMatrix" class="matrix-table"></table>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
